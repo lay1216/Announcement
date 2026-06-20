@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>报幕</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #f5f7fb;
+            font-family: 'Segoe UI', 'Roboto', system-ui, sans-serif;
+            padding: 2rem;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 32px;
+            box-shadow: 0 20px 35px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        .header {
+            background: linear-gradient(135deg, #1e2a3a, #0f172a);
+            color: white;
+            padding: 1.8rem 2rem;
+        }
+        .header h1 {
+            font-weight: 600;
+            font-size: 1.8rem;
+            letter-spacing: -0.3px;
+        }
+        .badge {
+            display: inline-block;
+            background: rgba(255,255,255,0.2);
+            backdrop-filter: blur(4px);
+            border-radius: 60px;
+            padding: 0.3rem 1rem;
+            margin-top: 0.8rem;
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+        .content {
+            padding: 2rem;
+        }
+        .thanks-section {
+            background: #fefce8;
+            border-left: 8px solid #eab308;
+            padding: 1.5rem;
+            border-radius: 20px;
+            margin-bottom: 2rem;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+        }
+        .thanks-section h3 {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            color: #854d0e;
+            margin-bottom: 1rem;
+            font-size: 1.4rem;
+        }
+        .actor-list {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+        .actor-item {
+            background: white;
+            border-radius: 24px;
+            padding: 1rem 1.5rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+            transition: all 0.2s;
+            border: 1px solid #ffe6b3;
+        }
+        .role-line {
+            font-size: 1rem;
+            line-height: 1.5;
+            word-break: break-word;
+        }
+        .role-name {
+            font-weight: 700;
+            color: #b45309;
+            background: #fff1e6;
+            display: inline-block;
+            padding: 0.1rem 0.6rem;
+            border-radius: 30px;
+            margin-right: 0.5rem;
+        }
+        .play-symbol {
+            color: #a1a1aa;
+            margin: 0 0.3rem;
+            font-weight: normal;
+        }
+        .character-part {
+            color: #2c3e66;
+            font-weight: 500;
+        }
+        .permission-note {
+            margin-top: 20px;
+            text-align: center;
+            font-size: 0.8rem;
+            color: #6c757d;
+            border-top: 1px solid #e9ecef;
+            padding-top: 1.5rem;
+        }
+        .error-msg {
+            background: #fee2e2;
+            color: #991b1b;
+            padding: 1rem;
+            border-radius: 20px;
+            text-align: center;
+        }
+        @media (max-width: 640px) {
+            body { padding: 1rem; }
+            .content { padding: 1.2rem; }
+        }
+    </style>
+</head>
+<body>
+<div class="container" id="app">
+    <div class="header">
+        <h1>报幕</h1>
+        <div class="badge" id="permissionBadge">加载权限中...</div>
+    </div>
+    <div class="content" id="dynamicContent">
+        <div class="thanks-section">
+            <div id="listContainer" class="actor-list">
+                <!-- 动态渲染列表 -->
+                <div class="error-msg">正在加载文本数据...</div>
+            </div>
+        </div>
+        <div class="permission-note">
+            本页面由Deepseek生成
+        </div>
+    </div>
+</div>
+
+<script src="text.js"></script>
+<script>
+    (function() {
+        // ----- 工具函数：解析文本（给定原始文本内容）-----
+         function parseThanksText(rawText) {
+            const lines = rawText.split(/\r?\n/);
+            const results = [];
+            // 定位“感谢名单如下：”之后的行
+            let strings = [];
+            let i = 0;
+            for (let line of lines) {
+                line = line.trim();
+                if (line === "") continue;
+                i += 1;
+                if (line[0] != '{') {
+                    strings.push ([i, line]);
+                    continue;
+                }
+                // 匹配格式:  { ... } 饰 { ... }
+                const match = line.match(/^(\{.*?\})\s*饰\s*(\{.*?\})$/);
+                if (match) {
+                    try {
+                        // 注意 JSON 格式里 key 是数字，但需要转成合法的 JSON (数字key加引号)
+                        // 但给出的文本如 {3:"yyx",2:"杨yx",0:"杨昱轩"} 本身就是合法 JavaScript 对象字面量，但不是严格JSON（数字key没引号也行但为了安全使用 eval? 但可用 Function 或 改造）
+                        // 更稳健：手动解析或 replace 把数字key变成字符串key。直接 eval 有安全风险但文本可控，使用 new Function('return ('+str+')') 方式。
+                        function safeParseObj(str) {
+                            // 将类似 {3:"value", 2:"val2"} 转成 {"3":"value","2":"val2"} 以便 JSON.parse
+                            // 识别数字key规则: 匹配 { 之后的 数字: 或者 ,数字:
+                            let jsonStr = str.replace(/([{,]\s*)(\d+)(\s*:)/g, '$1"$2"$3');
+                            return JSON.parse(jsonStr);
+                        }
+                        const nameObj = safeParseObj(match[1]);
+                        const roleObj = safeParseObj(match[2]);
+                        results.push({ nameMap: nameObj, roleMap: roleObj });
+                    } catch(e) {
+                        console.warn("解析行失败: ", line, e);
+                    }
+                } else {
+                    // 容忍可能有额外的文字描述（跳过）
+                }
+            }
+            return [strings,results];
+        }
+
+        // 新需求：根据用户权限 x，返回单个字符串
+        // 规则：
+        // - 若 map 中存在 key === x，则返回 map[x]
+        // - 否则，找到大于 x 的最小 key，返回对应的值
+        // - 如果没有任何 key >= x，返回 null（表示该侧没有合适内容）
+        function filterMapByPermission(mapObj, userPerm) {
+            const keys = Object.keys(mapObj).map(k => parseInt(k, 10));
+            if (keys.length === 0) return null;
+            
+            // 精确匹配
+            if (mapObj.hasOwnProperty(userPerm)) {
+                return mapObj[userPerm];
+            }
+            
+            // 找出所有大于 userPerm 的 key
+            const greaterKeys = keys.filter(k => k > userPerm);
+            if (greaterKeys.length === 0) {
+                return null;
+            }
+            // 取最小的那个
+            const minGreaterKey = Math.min(...greaterKeys);
+            return mapObj[minGreaterKey];
+        }
+
+        // 渲染感谢名单
+        function renderThanks(mydt, parsedData, userPermission) {
+            const container = document.getElementById('listContainer');
+            if (!parsedData || parsedData.length === 0) {
+                container.innerHTML = '<div class="error-msg">未找到有效名单数据，请检查text.txt格式。</div>';
+                return;
+            }
+            let html = '';
+            let i = 0, j = 0;
+            for (const item of parsedData) {
+                i += 1;
+                while (j < mydt.length && i === mydt[j][0]) {
+                    html += mydt[j][1] + '<br>'; j += 1; i += 1;
+                }
+                const filteredName = filterMapByPermission(item.nameMap, userPermission);
+                const filteredRole = filterMapByPermission(item.roleMap, userPermission);
+                // 只有两侧都有值时才显示该行（避免展示不完整的条目，可根据需求调整）
+                if (filteredName !== null && filteredRole !== null) {
+                    html += `
+                        <div class="actor-item">
+                            <span class="character-part">${escapeHtml(filteredName)}</span>
+                            <span class="play-symbol"> 饰 </span>
+                            <span class="character-part">${escapeHtml(filteredRole)}</span>
+                        </div>
+                    `;
+                }
+            }
+            if (html === '') {
+                container.innerHTML = '<div class="error-msg">您的权限等级无法查看任何角色信息。</div>';
+            } else {
+                container.innerHTML = html;
+            }
+            console.log(html);
+        }
+
+        // 简单防XSS
+        function escapeHtml(str) {
+            if (!str) return '';
+            return str.replace(/[&<>]/g, function(m) {
+                if (m === '&') return '&amp;';
+                if (m === '<') return '&lt;';
+                if (m === '>') return '&gt;';
+                return m;
+            }).replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g, function(c) {
+                return c;
+            });
+        }
+
+        // 获取权限数字 (从sessionStorage)
+        function getUserPermission() {
+            const perm = sessionStorage.getItem('accessPermission');
+            if (perm !== null && !isNaN(parseInt(perm,10))) {
+                let p = parseInt(perm,10);
+                // 限制范围 0-3
+                if (p<0) p=0;
+                if (p>3) p=3;
+                return p;
+            }
+            // 降级 Guest
+            return 3;
+        }
+
+        // 更新页面顶部权限显示徽章
+        function updateBadge(permission) {
+            const badgeMap = {
+                0: 'ROOT',
+                1: 'Super Administrator',
+                2: 'Administrator',
+                3: 'Guest'
+            };
+            const badgeEl = document.getElementById('permissionBadge');
+            if (badgeEl) badgeEl.innerText = badgeMap[permission] || 'Guest';
+        }
+
+        // 主流程: 获取text.txt, 解析并渲染
+        async function loadAndRender() {
+            const userPerm = getUserPermission();
+            updateBadge(userPerm);
+            const container = document.getElementById('listContainer');
+            container.innerHTML = '<div class="error-msg">正在加载感谢名单 text.txt ...</div>';
+            try {
+                // text.txt 必须与 main.html 在同一目录下
+                // const response = await fetch('text.txt', { cache: 'no-store' });
+                // if (!response.ok) {
+                //     throw new Error(`HTTP ${response.status}: 无法读取 text.txt 文件，请确认文件存在。`);
+                // }
+                // const rawText = await response.text();
+                console.log('test');
+                var rawText = loadTXT();
+                console.log(rawText);
+                const parsed = parseThanksText(rawText);
+                console.log(parsed);
+                renderThanks(parsed[0], parsed[1], userPerm);
+            } catch (err) {
+                console.error(err);
+                container.innerHTML = `<div class="error-msg">❌ 加载失败: ${err.message}<br>请确保 text.txt 放置在正确的目录且格式无误。</div>`;
+            }
+        }
+
+        loadAndRender();
+    })();
+</script>
+</body>
+</html>
